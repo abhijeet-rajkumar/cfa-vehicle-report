@@ -113,6 +113,18 @@
 								</MultiComboBox>
 							</fb:control>
 						</fb:FilterGroupItem>
+						<fb:FilterGroupItem name="systemStatus" label="{i18n>filterSystemStatus}" groupName="main" visibleInFilterBar="true">
+							<fb:control>
+								<MultiComboBox
+									id="systemStatusFilter"
+									width="100%"
+									placeholder="{i18n>systemStatusPlaceholder}"
+									selectedKeys="{ui>/systemStatusSelectedKeys}"
+									items="{ path: 'ui>/systemStatusOptions', templateShareable: false }">
+									<core:Item key="{ui>key}" text="{ui>text}" />
+								</MultiComboBox>
+							</fb:control>
+						</fb:FilterGroupItem>
 						<fb:FilterGroupItem name="vehicleAge" label="{i18n>filterVehicleAge}" groupName="main" visibleInFilterBar="true">
 							<fb:control>
 								<HBox alignItems="Center" width="100%">
@@ -251,6 +263,17 @@
 							</HBox>
 							<table:template>
 								<Text text="{ui>TechnicalObjectDescription}" />
+							</table:template>
+						</table:Column>
+						<table:Column width="22rem">
+							<HBox alignItems="Center" width="100%">
+								<Label text="{i18n>filterSystemStatus}" />
+								<Button press="onSortFieldPress" type="{= ${ui>/sortField} === 'SystemStatus' ? 'Emphasized' : 'Transparent' }" icon="{= ${ui>/sortField} === 'SystemStatus' ? (${ui>/sortDesc} ? 'sap-icon://sort-descending' : 'sap-icon://sort-ascending') : 'sap-icon://sort' }" tooltip="{i18n>filterSystemStatus}" class="cfaColumnSortBtn">
+									<customData><core:CustomData key="sortKey" value="SystemStatus" /></customData>
+								</Button>
+							</HBox>
+							<table:template>
+								<Text text="{ui>SystemStatus}" />
 							</table:template>
 						</table:Column>
 						<table:Column width="9rem">

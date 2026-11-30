@@ -33,6 +33,20 @@ sap.ui.define([
 	// Only released classes are offered in the picker. '1' = Released in SAP classification.
 	var CLASS_STATUS_RELEASED = "1";
 
+	var EQUIPMENT_SYSTEM_STATUSES = [
+		{ key: "atCustomer", field: "EquipmentIsAtCustomer", textKey: "systemStatusAtCustomer" },
+		{ key: "available", field: "EquipmentIsAvailable", textKey: "systemStatusAvailable" },
+		{ key: "inWarehouse", field: "EquipmentIsInWarehouse", textKey: "systemStatusInWarehouse" },
+		{ key: "assignedToDelivery", field: "EquipmentIsAssignedToDelivery", textKey: "systemStatusAssignedToDelivery" },
+		{ key: "markedForDeletion", field: "EquipmentIsMarkedForDeletion", textKey: "systemStatusMarkedForDeletion" },
+		{ key: "installed", field: "EquipmentIsInstalled", textKey: "systemStatusInstalled" },
+		{ key: "allocatedToSuperiorEquipment", field: "EquipIsAllocToSuperiorEquip", textKey: "systemStatusAllocatedToSuperiorEquipment" },
+		{ key: "inactive", field: "EquipmentIsInactive", textKey: "systemStatusInactive" }
+	];
+	function isSystemStatusActive(vValue) {
+		return vValue === true || vValue === "true" || vValue === "X" || vValue === "1";
+	}
+
 	var EQUIPMENT_FIXED_CHARACTERISTICS = {
 		CABIN_CONFIGURATION: { id: "1894", field: "cabinConfig" },
 		OWNER_EQUIPMENT: { id: "1443", field: "ownedBy" }
@@ -106,6 +120,7 @@ sap.ui.define([
 		/* =========================================================== */
 
 		onInit: function () {
+			var oBundle = this._bundle();
 			var oUI = new JSONModel({
 				classType: "002",
 				classId: "",
@@ -146,6 +161,10 @@ sap.ui.define([
 				equipmentOwnedByOptions: [],
 				charcValueOptions: [],
 				charcValueBusy: false,
+				systemStatusOptions: EQUIPMENT_SYSTEM_STATUSES.map(function (oStatus) {
+					return { key: oStatus.key, text: oBundle.getText(oStatus.textKey) };
+				}),
+				systemStatusSelectedKeys: [],
 
 				// sorting options for visible report columns
 				sortFields: [],
@@ -188,6 +207,9 @@ sap.ui.define([
 
 		_typeConfig: function (sClassType) {
 			var oBundle = this._bundle();
+			var sEquipmentStatusFields = EQUIPMENT_SYSTEM_STATUSES.map(function (oStatus) {
+				return oStatus.field;
+			}).join(",");
 			var mConfig = {
 				"002": {
 					enabled: true,
@@ -205,7 +227,7 @@ sap.ui.define([
 					// header read separately ($expand on the value view dumps on the DB).
 					// Equipment is time-dependent (key includes ValidityEndDate).
 					headerSet: "/Equipment",
-					headerSelect: "Equipment,EquipmentName,MaintenancePlant,ValidityEndDate,ManufacturerSerialNumber,OperationStartDate,ConstructionMonth,ConstructionYear,MaintenancePlannerGroup,FunctionalLocationLabelName,FunctionalLocationName,SuperordinateEquipment,TechnicalObjectSortCode",
+					headerSelect: "Equipment,EquipmentName,MaintenancePlant,ValidityEndDate,ManufacturerSerialNumber,OperationStartDate,ConstructionMonth,ConstructionYear,MaintenancePlannerGroup,FunctionalLocationLabelName,FunctionalLocationName,SuperordinateEquipment,TechnicalObjectSortCode," + sEquipmentStatusFields,
 					headerHasValidity: true,
 					// raw header field used by the Start-Up Date range filter
 					dateFilterField: "OperationStartDate",
@@ -214,7 +236,8 @@ sap.ui.define([
 					// single-call header fetch: expand the class->object navigation so
 					// one request returns every object's header data for the class.
 					headerExpandNav: "to_Equipment",
-					headerExpandSelect: "Equipment,to_Equipment/Equipment,to_Equipment/EquipmentName,to_Equipment/MaintenancePlant,to_Equipment/ValidityEndDate,to_Equipment/ManufacturerSerialNumber,to_Equipment/OperationStartDate,to_Equipment/ConstructionMonth,to_Equipment/ConstructionYear,to_Equipment/MaintenancePlannerGroup,to_Equipment/FunctionalLocationLabelName,to_Equipment/FunctionalLocationName,to_Equipment/SuperordinateEquipment,to_Equipment/TechnicalObjectSortCode",
+					headerExpandSelect: "Equipment,to_Equipment/Equipment,to_Equipment/EquipmentName,to_Equipment/MaintenancePlant,to_Equipment/ValidityEndDate,to_Equipment/ManufacturerSerialNumber,to_Equipment/OperationStartDate,to_Equipment/ConstructionMonth,to_Equipment/ConstructionYear,to_Equipment/MaintenancePlannerGroup,to_Equipment/FunctionalLocationLabelName,to_Equipment/FunctionalLocationName,to_Equipment/SuperordinateEquipment,to_Equipment/TechnicalObjectSortCode," +
+						EQUIPMENT_SYSTEM_STATUSES.map(function (oStatus) { return "to_Equipment/" + oStatus.field; }).join(","),
 					fixedColumns: [
 						{ key: "objNumber", label: oBundle.getText("colEquipment"), width: "11rem", get: function (sKey) { return sKey; } },
 						{ key: "objDesc", label: oBundle.getText("colDescription"), width: "18rem", get: function (sKey, oHeader) { return oHeader.EquipmentName; } },
@@ -294,7 +317,7 @@ sap.ui.define([
 				oUI.setProperty("/charcBusy", false);
 				return;
 			}
-
+			oUI.setProperty("/systemStatusSelectedKeys", []);
 			var aClasses = (oUI.getProperty("/classes") || []).filter(function (oClass) {
 				return oClass.ClassInternalID === sClassId;
 			});
@@ -387,7 +410,6 @@ sap.ui.define([
 				MessageToast.show(this._bundle().getText("selectClassFirst"));
 				return;
 			}
-
 			var oCfg = this._typeConfig(sClassType);
 
 			// Honour the brief: 002 first; 003 is wired but not enabled in v1.
@@ -1125,6 +1147,7 @@ sap.ui.define([
 				// class->object expand (replaces the separate keys read and the
 				// previously chunked header reads).
 				var oObjects = await this._fetchClassObjects(oCfg, aClasses, sClassType);
+				this._validateSystemStatusData(oObjects.headers, oObjects.allKeys);
 				var mClassByKey = oObjects.classByKey;
 				var aAllKeys = oObjects.allKeys;
 				var mHeaders = oObjects.headers;
@@ -1244,13 +1267,14 @@ sap.ui.define([
 		_clearFilters: function () {
 			var that = this;
 
-			["cabinConfigFilter", "equipmentOwnedByFilter", "charcSelect", "charcValueFilter", "vehicleAgeFrom", "vehicleAgeTo", "odometerFrom", "odometerTo"].forEach(function (sId) {
+			["cabinConfigFilter", "equipmentOwnedByFilter", "charcSelect", "charcValueFilter", "systemStatusFilter", "vehicleAgeFrom", "vehicleAgeTo", "odometerFrom", "odometerTo"].forEach(function (sId) {
 				var oCtrl = that.byId(sId);
 				if (!oCtrl) { return; }
 				if (oCtrl.setSelectedKeys) { oCtrl.setSelectedKeys([]); }
 				if (oCtrl.setValue) { oCtrl.setValue(""); }
 				if (oCtrl.setValueState) { oCtrl.setValueState("None"); }
 			});
+			this._ui().setProperty("/systemStatusSelectedKeys", []);
 
 		},
 
@@ -1265,6 +1289,11 @@ sap.ui.define([
 
 			try {
 				var aKeys = (ctx.allKeys || []).slice();
+				aKeys = this._filterKeysBySystemStatus(
+					aKeys,
+					ctx.headers,
+					this._selectedKeys("systemStatusFilter")
+				);
 				var oAgeRange = this._getVehicleAgeRange();
 				if (!oAgeRange.valid) {
 					this._showError(oAgeRange.error);
@@ -1339,6 +1368,34 @@ sap.ui.define([
 				this._showError(this._bundle().getText("dataLoadError", [this._extractError(oError)]));
 				oUI.setProperty("/tableBusy", false);
 			}
+		},
+
+		_filterKeysBySystemStatus: function (aKeys, mHeaders, aSelectedKeys) {
+			if (!aSelectedKeys || !aSelectedKeys.length) {
+				return aKeys || [];
+			}
+			var mSelected = {};
+			aSelectedKeys.forEach(function (sKey) {
+				mSelected[sKey] = true;
+			});
+			return (aKeys || []).filter(function (sKey) {
+				var oHeader = (mHeaders && mHeaders[sKey]) || {};
+				return EQUIPMENT_SYSTEM_STATUSES.some(function (oStatus) {
+					return isSystemStatusActive(oHeader[oStatus.field]) && !!mSelected[oStatus.key];
+				});
+			});
+		},
+
+		_validateSystemStatusData: function (mHeaders, aKeys) {
+			var oBundle = this._bundle();
+			aKeys.forEach(function (sKey) {
+				var oHeader = mHeaders[sKey];
+				EQUIPMENT_SYSTEM_STATUSES.forEach(function (oStatus) {
+					if (!oHeader || oHeader[oStatus.field] === undefined || oHeader[oStatus.field] === null) {
+						throw new Error(oBundle.getText("systemStatusMissingData", [sKey, oStatus.field]));
+					}
+				});
+			});
 		},
 
 		/**
@@ -1792,6 +1849,7 @@ sap.ui.define([
 				o.StartUpDate = fmtSAPDateISO(oHeader.OperationStartDate);
 				o.ManufacturerSerialNumber = oHeader.ManufacturerSerialNumber || "";
 				o.TechnicalID = oHeader.TechnicalObjectSortCode || "";
+				o.SystemStatus = this._systemStatusText(oHeader);
 				mSortVals[sKey] = o;
 			}, this);
 			return mSortVals;
@@ -2651,6 +2709,7 @@ sap.ui.define([
 					StartUpDate: fmtSAPDateISO(oRow.OperationStartDate),
 					ManufacturerSerialNumber: oRow.ManufacturerSerialNumber || "",
 					TechnicalID: oHeader.TechnicalObjectSortCode || "",
+					SystemStatus: this._systemStatusText(oHeader),
 					ConstructionMonthYear: this._constructionMonthYear(oHeader),
 					children: []
 				};
@@ -2701,6 +2760,17 @@ sap.ui.define([
 				}
 				return oOut;
 			}, this);
+		},
+
+		_systemStatusText: function (oHeader) {
+			return EQUIPMENT_SYSTEM_STATUSES
+				.filter(function (oStatus) {
+					return isSystemStatusActive(oHeader && oHeader[oStatus.field]);
+				})
+				.map(function (oStatus) {
+					return this._bundle().getText(oStatus.textKey);
+				}, this)
+				.join(", ");
 		},
 
 		_vehicleAge: function (oHeader) {
@@ -2837,6 +2907,7 @@ sap.ui.define([
 				{ key: "SubClassValue", label: this._bundle().getText("colSubClassValue") },
 				{ key: "CabinConfiguration", label: this._bundle().getText("filterCabinConfig") },
 				{ key: "EquipmentOwnedBy", label: this._bundle().getText("filterOwnedBy") },
+				{ key: "SystemStatus", label: this._bundle().getText("filterSystemStatus") },
 				{ key: "OdometerReading", label: this._bundle().getText("filterOdometer") },
 				{ key: "StartUpDate", label: this._bundle().getText("colStartUpGeneralData") }
 			]);
